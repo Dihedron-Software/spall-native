@@ -3,6 +3,7 @@ package main
 
 import "core:c"
 import "core:sys/unix"
+import "core:sys/posix"
 import "core:os"
 import "core:fmt"
 import "core:strings"
@@ -57,11 +58,11 @@ text_cursor: xlib.Cursor
 
 open_file_dialog :: proc() -> (string, bool) {
 	buffer := [4096]u8{}
-	fds := [2]os.Handle{}
+	fds := [2]posix.pid_t {}
 	ret := unix.sys_pipe2(raw_data(&fds), 0)
 
-	pid, err := os.fork()
-	if err != os.ERROR_NONE {
+	pid := posix.fork()
+	if pid == -1 {
 		fmt.printf("Spall uses Zenity for file dialogs! Please install Zenity or launch your trace via the command line, ex: spall <trace>\n")
 		unix.sys_close(int(fds[0]))
 		unix.sys_close(int(fds[1]))
@@ -72,7 +73,8 @@ open_file_dialog :: proc() -> (string, bool) {
 		unix.sys_dup2(int(fds[1]), 1)
 		unix.sys_close(int(fds[1]))
 		unix.sys_close(int(fds[0]))
-		os.execvp("zenity", []string{"--file-selection"})
+		args := []cstring { "zenity", "--file-selection", nil }
+		posix.execvp("zenity", raw_data(args))
 		os.exit(1)
 	}
 	unix.sys_close(int(fds[1]))
@@ -214,7 +216,7 @@ _get_dpi :: proc(x_display: ^xlib.Display) -> f32 {
 	}
 
 	dpi_str := string(cstring(value.addr))
-	dpi = f32(strconv.atof(dpi_str))
+	dpi, _ = strconv.parse_f32(dpi_str)
 	if dpi == 0 {
 		return 96
 	}
@@ -227,7 +229,7 @@ _create_cursor :: proc(display: ^xlib.Display, name: cstring, theme: cstring, si
 	if theme != nil {
 		img := xlib.cursorLibraryLoadImage(name, theme, size)
 		if img != nil {
-			cursor := xlib.cursorImageLoadCursor(display, img)
+			cursor := xlib.cursorImageLoadCursor(display, cast(^xlib.CursorImage)img)
 			xlib.cursorImageDestroy(img)
 			return cursor
 		}
